@@ -1,22 +1,33 @@
 import * as cheerio from 'cheerio';
 import { createClient } from '@supabase/supabase-js';
 import { ZingMp3 } from 'zingmp3-api-full';
-import NCT from 'nhaccuatui-api-full';
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
   process.env.SUPABASE_SERVICE_KEY
 );
 
+// Danh sách đầy đủ tên nhóm, tên thật và nghệ danh của 7 thành viên
 const KEYWORDS = [
-  'uprize', 'cường bạch', 'phúc nguyên', 'lâm anh',
-  'đức duy', 'wonbi', 'duy lân', 'long hoàng'
+  'uprize',
+  'phúc nguyên', 'pn',
+  'đức duy', 'o.d',
+  'cường bạch', 'bex',
+  'lâm anh', 'lavm',
+  'long hoàng', 'leon',
+  'duy lân', 'dylan',
+  'wonbi'
 ];
 
+// Hàm kiểm tra nguyên từ (word boundary) để tránh bắt nhầm các từ ngắn như PN, O.D, BEX
 function isUprize(text) {
   if (!text) return false;
-  const lower = text.toLowerCase();
-  return KEYWORDS.some(kw => lower.includes(kw));
+  return KEYWORDS.some(kw => {
+    // Thoát ký tự đặc biệt (như dấu chấm trong O.D) và kiểm tra ranh giới từ
+    const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(`(^|[^a-zA-Z0-9À-ỹ])${escaped}([^a-zA-Z0-9À-ỹ]|$)`, 'i');
+    return regex.test(text);
+  });
 }
 
 // 1. Cào Kworb (Spotify, Apple Music, YouTube)
@@ -78,25 +89,35 @@ async function scrapeZing() {
   }
 }
 
-// 3. Lấy NhacCuaTui (NCT)
+// 3. Cào trực tiếp BXH Nhạc Việt trên NhacCuaTui (NCT)
 async function scrapeNCT() {
   try {
-    const data = await NCT.getChart();
-    const list = data?.ranking?.song || [];
+    const res = await fetch('https://www.nhaccuatui.com/bai-hat/top-20.nhac-viet.html', {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+      }
+    });
+    const html = await res.text();
+    const $ = cheerio.load(html);
     const items = [];
-    list.forEach((song, index) => {
-      const artist = song.artists?.map(a => a.name).join(', ') || '';
-      if (isUprize(artist) || isUprize(song.title)) {
+
+    $('.list_show_chart li').each((index, el) => {
+      const title = $(el).find('.box_info_field h3 a').text().trim() || $(el).find('h3 a').text().trim();
+      const artist = $(el).find('.box_info_field h4').text().trim() || $(el).find('h4').text().trim();
+
+      if (title && (isUprize(artist) || isUprize(title))) {
         items.push({
           platform: 'NCT',
           chart_type: 'BXH Nhạc Việt',
-          artist_name: artist,
-          song_title: song.title,
+          artist_name: artist || 'UPRIZE',
+          song_title: title,
           rank: index + 1,
           metric: null
         });
       }
     });
+
+    console.log(`NCT: Quét xong (${items.length} kết quả khớp).`);
     return items;
   } catch (e) {
     console.error('Lỗi NCT:', e.message);

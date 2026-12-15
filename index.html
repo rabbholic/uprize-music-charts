@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UPRIZE Digital Chart Tracker</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --card-bg: #f8fbff;
+      --baby-blue: #89cff0;
+      --baby-blue-dark: #4ea8de;
+      --text-main: #1e293b;
+      --text-muted: #64748b;
+      --border: #e2e8f0;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: var(--bg);
+      color: var(--text-main);
+      margin: 0;
+      padding: 0;
+    }
+    header {
+      background: linear-gradient(135deg, #bae6fd 0%, #89cff0 100%);
+      color: #0f172a;
+      padding: 24px 16px;
+      text-align: center;
+      box-shadow: 0 2px 10px rgba(137, 207, 240, 0.25);
+    }
+    header h1 {
+      margin: 0;
+      font-size: 1.6rem;
+      letter-spacing: 0.5px;
+    }
+    header p {
+      margin: 6px 0 0;
+      font-size: 0.9rem;
+      color: #334155;
+    }
+    .container {
+      max-width: 960px;
+      margin: 24px auto;
+      padding: 0 16px;
+    }
+    .status-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--card-bg);
+      border: 1px solid #bae6fd;
+      padding: 10px 16px;
+      border-radius: 10px;
+      margin-bottom: 20px;
+      font-size: 0.85rem;
+      color: var(--text-muted);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-top: 4px solid var(--baby-blue);
+      border-radius: 12px;
+      padding: 16px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.03);
+    }
+    .card h2 {
+      margin: 0 0 12px;
+      font-size: 1.1rem;
+      color: var(--baby-blue-dark);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .song-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 0;
+      border-bottom: 1px solid #f1f5f9;
+    }
+    .song-item:last-child { border-bottom: none; }
+    .rank-box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 72px;
+    }
+    .rank-num {
+      font-weight: 700;
+      font-size: 1.15rem;
+      color: #0f172a;
+    }
+    .badge {
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+    .up { background: #dcfce7; color: #166534; }
+    .down { background: #fee2e2; color: #991b1b; }
+    .new { background: #e0f2fe; color: #0369a1; }
+    .same { background: #f1f5f9; color: #64748b; }
+    .song-info { flex: 1; padding: 0 8px; }
+    .song-title { font-weight: 600; font-size: 0.95rem; }
+    .chart-meta { font-size: 0.78rem; color: var(--text-muted); margin-top: 2px; }
+    .empty { color: var(--text-muted); font-size: 0.88rem; font-style: italic; padding: 12px 0; }
+    footer {
+      text-align: center;
+      padding: 24px 16px;
+      font-size: 0.85rem;
+      color: var(--text-muted);
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>⭐ UPRIZE CHART TRACKER</h1>
+  <p>Theo dõi thứ hạng nhạc số thời gian thực — from RIZER to UPRIZE with love</p>
+</header>
+
+<div class="container">
+  <div class="status-bar">
+    <span>Cập nhật tự động mỗi giờ</span>
+    <span id="last-updated">Đang tải dữ liệu...</span>
+  </div>
+
+  <div class="grid" id="charts-grid"></div>
+</div>
+
+<footer>
+  Dữ liệu được tổng hợp tự động từ Spotify, Apple Music, YouTube, Zing MP3 & NCT.
+</footer>
+
+<script>
+  // THAY 2 GIÁ TRỊ DƯỚI ĐÂY BẰNG URL VÀ ANON KEY CỦA SUPABASE
+  const SUPABASE_URL = 'DÁN_SUPABASE_URL_CỦA_BẠN_VÀO_ĐÂY';
+  const SUPABASE_ANON_KEY = 'DÁN_SUPABASE_ANON_KEY_CỦA_BẠN_VÀO_ĐÂY';
+
+  const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  const PLATFORMS = ['Spotify', 'Apple Music', 'YouTube', 'Zing MP3', 'NCT'];
+
+  async function loadCharts() {
+    const grid = document.getElementById('charts-grid');
+
+    // Lấy batch_id mới nhất
+    const { data: latestRow } = await db
+      .from('uprize_charts')
+      .select('batch_id, recorded_at')
+      .order('recorded_at', { ascending: false })
+      .limit(1);
+
+    if (!latestRow || latestRow.length === 0) {
+      document.getElementById('last-updated').textContent = 'Chưa có dữ liệu quét';
+      grid.innerHTML = PLATFORMS.map(p => `
+        <div class="card">
+          <h2>${p}</h2>
+          <div class="empty">Chưa có bài hát lọt Top 100/200</div>
+        </div>
+      `).join('');
+      return;
+    }
+
+    const latestBatch = latestRow[0].batch_id;
+    const timeStr = new Date(latestRow[0].recorded_at).toLocaleString('vi-VN');
+    document.getElementById('last-updated').textContent = `Cập nhật lúc: ${timeStr}`;
+
+    const { data: items } = await db
+      .from('uprize_charts')
+      .select('*')
+      .eq('batch_id', latestBatch)
+      .order('rank', { ascending: true });
+
+    grid.innerHTML = PLATFORMS.map(platform => {
+      const pItems = items.filter(i => i.platform === platform);
+      const listHtml = pItems.length > 0
+        ? pItems.map(item => {
+            let badgeClass = 'same';
+            let label = item.rank_change;
+            if (label.startsWith('+')) { badgeClass = 'up'; label = '▲ ' + label.slice(1); }
+            else if (label.startsWith('-')) { badgeClass = 'down'; label = '▼ ' + label.slice(1); }
+            else if (label === 'NEW') { badgeClass = 'new'; }
+
+            return `
+              <div class="song-item">
+                <div class="rank-box">
+                  <span class="rank-num">#${item.rank}</span>
+                  <span class="badge ${badgeClass}">${label}</span>
+                </div>
+                <div class="song-info">
+                  <div class="song-title">${item.song_title}</div>
+                  <div class="chart-meta">${item.chart_type}${item.metric ? ` • ${item.metric} streams` : ''}</div>
+                </div>
+              </div>
+            `;
+          }).join('')
+        : `<div class="empty">Hiện chưa lọt Top 100/200</div>`;
+
+      return `
+        <div class="card">
+          <h2>${platform}</h2>
+          ${listHtml}
+        </div>
+      `;
+    }).join('');
+  }
+
+  loadCharts();
+</script>
+</body>
+</html>
